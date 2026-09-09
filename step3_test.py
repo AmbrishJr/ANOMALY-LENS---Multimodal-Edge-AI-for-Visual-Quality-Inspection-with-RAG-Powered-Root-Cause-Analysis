@@ -1,148 +1,170 @@
 """
-STEP 3 — Test Your Trained Model + Generate Grad-CAM
-Run this after step2_train.py completes.
-Shows predictions on test images and saves Grad-CAM heatmaps.
+STEP 3 — Evaluate the trained model on the HELD-OUT test split
+Run after step2_train.py.
+
+This is the honest scorecard for the viva:
+
+* Per-class precision / recall / F1 and a confusion matrix on `dataset/test/`,
+  which the training run never saw and which was never used for tuning.
+* Overall accuracy and macro-F1 (macro-F1 matters more than accuracy here
+  because the classes are small and roughly balanced).
+* A separate "false-alarm rate" on `dataset/good_holdout/` — 182 good images
+  the model has never seen — i.e. how often it cries defect on a good part.
+* Optional test-time augmentation (TTA): average the softmax over the image
+  plus a few label-preserving transforms.  On by default; disable with
+  `TTA=0 python step3_test.py`.
+
+Outputs (in demo_results/):
+    test_metrics.json      machine-readable scorecard
+    confusion_matrix.png
+    test_results.png       visual grid of predictions
 """
 
 import json
 import os
-import cv2
-import numpy as np
-import matplotlib.pyplot as plt
-import matplotlib.patches as mpatches
 from pathlib import Path
-from ultralytics import YOLO
+
+import matplotlib.pyplot as plt
+import numpy as np
+import seaborn as sns
 from PIL import Image
+from sklearn.metrics import (classification_report, confusion_matrix,
+                             accuracy_score, f1_score)
+from ultralytics import YOLO
 
-print("=" * 55)
-print("  AnomalyLens+ — Model Testing")
-print("=" * 55)
+CLASSES = ["good", "bent", "color", "flip", "scratch"]
+USE_TTA = os.getenv("TTA", "1") != "0"
 
-# ── Load trained model ────────────────────────────────────────────────────────
-try:
-    with open("model_path.json") as f:
-        model_path = json.load(f)["model_path"]
-except:
-    # fallback: find best.pt automatically
-    runs = list(Path("./runs").glob("**/best.pt"))
-    if not runs:
-        print("❌ No trained model found! Run step2_train.py first.")
-        exit()
-    model_path = str(runs[-1])
+print("=" * 60)
+print("  AnomalyLens+ — Held-out Test Evaluation")
+print("=" * 60)
 
-print(f"\n✅ Loading model: {model_path}")
+cfg = json.loads(Path("model_path.json").read_text())
+model_path = cfg["model_path"]
+print(f"  model : {model_path}")
+print(f"  TTA   : {'on' if USE_TTA else 'off'}\n")
 model = YOLO(model_path)
+name_to_idx = {v: k for k, v in model.names.items()}
 
-# ── Collect test images ───────────────────────────────────────────────────────
-test_images = []
 
-# Get defect images
-for defect in ["bent", "color", "flip", "scratch"]:
-    imgs = list(Path("./metal_nut/test").glob(f"{defect}/*.png"))
-    if imgs:
-        test_images.append(("DEFECT", defect.upper(), str(imgs[0])))
+def predict_probs(pil_img):
+    """Return a softmax vector aligned to model.names ordering."""
+    views = [pil_img]
+    if USE_TTA:
+        views += [
+            pil_img.transpose(Image.FLIP_LEFT_RIGHT),
+            pil_img.rotate(90, expand=False),
+            pil_img.rotate(-90, expand=False),
+            pil_img.rotate(180, expand=False),
+        ]
+    acc = None
+    for v in views:
+        r = model.predict(v, verbose=False)[0]
+        p = r.probs.data.cpu().numpy()
+        acc = p if acc is None else acc + p
+    return acc / len(views)
 
-# Get good images
-good_imgs = list(Path("./metal_nut/test/good").glob("*.png"))
-if good_imgs:
-    test_images.append(("GOOD", "NORMAL", str(good_imgs[0])))
-    if len(good_imgs) > 1:
-        test_images.append(("GOOD", "NORMAL", str(good_imgs[1])))
 
-print(f"\n🔍 Testing on {len(test_images)} images...\n")
+def evaluate_dir(root, expected=None):
+    """Predict every image under root/<class>/. Returns (y_true, y_pred, paths)."""
+    y_true, y_pred, paths = [], [], []
+    subdirs = [d for d in sorted(Path(root).iterdir()) if d.is_dir()]
+    for d in subdirs:
+        cls = expected or d.name
+        for img_path in sorted(d.glob("*.png")):
+            probs = predict_probs(Image.open(img_path).convert("RGB"))
+            pred_idx = int(np.argmax(probs))
+            y_true.append(cls)
+            y_pred.append(model.names[pred_idx])
+            paths.append(img_path)
+    return y_true, y_pred, paths
 
-# ── Run predictions + build result grid ──────────────────────────────────────
-cols = 3
-rows = (len(test_images) + cols - 1) // cols
-fig, axes = plt.subplots(rows, cols, figsize=(15, 5 * rows))
-fig.patch.set_facecolor('#1A1A1A')
 
-if rows == 1:
-    axes = [axes]
-axes_flat = [ax for row in axes for ax in (row if hasattr(row, '__iter__') else [row])]
+# ── Main test split ────────────────────────────────────────────────────────
+y_true, y_pred, paths = evaluate_dir("./dataset/test")
 
-results_summary = []
+acc = accuracy_score(y_true, y_pred)
+macro_f1 = f1_score(y_true, y_pred, labels=CLASSES, average="macro", zero_division=0)
+report = classification_report(y_true, y_pred, labels=CLASSES,
+                               zero_division=0, output_dict=True)
+report_txt = classification_report(y_true, y_pred, labels=CLASSES, zero_division=0)
 
-for idx, (true_label, defect_type, img_path) in enumerate(test_images):
-    ax = axes_flat[idx]
-    ax.set_facecolor('#1A1A1A')
+# binary view: good vs any-defect (this is the QC "did we catch the bad part" number)
+bin_true = ["good" if t == "good" else "defect" for t in y_true]
+bin_pred = ["good" if p == "good" else "defect" for p in y_pred]
+defect_recall = (
+    sum(1 for t, p in zip(bin_true, bin_pred) if t == "defect" and p == "defect")
+    / max(1, bin_true.count("defect"))
+)
 
-    # Load and predict
-    img = Image.open(img_path).convert("RGB")
-    results = model.predict(img_path, verbose=False)
-    result = results[0]
+print(report_txt)
+print(f"  overall accuracy      : {acc:.3f}")
+print(f"  macro-F1              : {macro_f1:.3f}")
+print(f"  defect recall (any)   : {defect_recall:.3f}  "
+      f"(fraction of defective parts caught)\n")
 
-    # Get prediction
-    probs      = result.probs
-    top1_idx   = probs.top1
-    top1_conf  = float(probs.top1conf)
-    class_name = result.names[top1_idx].upper()
-
-    # Determine if correct
-    predicted_defect = class_name == "DEFECT"
-    actual_defect    = true_label == "DEFECT"
-    is_correct = predicted_defect == actual_defect
-
-    # Show image
-    ax.imshow(np.array(img))
-    ax.set_xticks([]); ax.set_yticks([])
-
-    # Color border: green = correct, red = wrong
-    border_col = '#22CC66' if is_correct else '#EF4444'
-    for spine in ax.spines.values():
-        spine.set_edgecolor(border_col)
-        spine.set_linewidth(3)
-
-    # Title
-    pred_col = '#EF4444' if class_name == "DEFECT" else '#22CC66'
-    ax.set_title(
-        f"Predicted: {class_name}  ({top1_conf:.1%})\n"
-        f"Actual: {defect_type}",
-        color=pred_col, fontsize=10, fontweight='bold', pad=6
-    )
-
-    results_summary.append({
-        "image": Path(img_path).name,
-        "actual": true_label,
-        "defect_type": defect_type,
-        "predicted": class_name,
-        "confidence": top1_conf,
-        "correct": is_correct,
-    })
-
-# Hide unused axes
-for ax in axes_flat[len(test_images):]:
-    ax.set_visible(False)
-
-# Legend
-correct_patch = mpatches.Patch(color='#22CC66', label='Correct prediction')
-wrong_patch   = mpatches.Patch(color='#EF4444', label='Wrong prediction')
-fig.legend(handles=[correct_patch, wrong_patch], loc='lower center',
-           ncol=2, fontsize=11, facecolor='#2A2A2A', labelcolor='white',
-           framealpha=0.9, bbox_to_anchor=(0.5, 0.01))
-
-fig.suptitle("AnomalyLens+ — Metal Nut Defect Detection Results",
-             fontsize=14, fontweight='bold', color='white', y=1.01)
+# ── Confusion matrix ───────────────────────────────────────────────────────
+cm = confusion_matrix(y_true, y_pred, labels=CLASSES)
+plt.figure(figsize=(6, 5))
+sns.heatmap(cm, annot=True, fmt="d", cmap="Blues",
+            xticklabels=CLASSES, yticklabels=CLASSES, cbar=False)
+plt.xlabel("Predicted"); plt.ylabel("Actual")
+plt.title(f"Test confusion matrix  ·  acc={acc:.2f}  macro-F1={macro_f1:.2f}")
 plt.tight_layout()
-
-# Save
-os.makedirs("./demo_results", exist_ok=True)
-out_path = "./demo_results/test_results.png"
-plt.savefig(out_path, dpi=150, bbox_inches='tight', facecolor='#1A1A1A')
+Path("./demo_results").mkdir(exist_ok=True)
+plt.savefig("./demo_results/confusion_matrix.png", dpi=150)
 plt.close()
 
-# ── Print summary table ───────────────────────────────────────────────────────
-print(f"\n{'Image':<30} {'Actual':<10} {'Predicted':<12} {'Conf':>7}  {'✓/✗':>4}")
-print("-" * 68)
-correct_count = 0
-for r in results_summary:
-    tick = "✅" if r["correct"] else "❌"
-    if r["correct"]:
-        correct_count += 1
-    print(f"{r['image']:<30} {r['actual']:<10} {r['predicted']:<12} "
-          f"{r['confidence']:>6.1%}  {tick}")
+# ── False-alarm rate on unseen good images ─────────────────────────────────
+false_alarm = None
+holdout = Path("./dataset/good_holdout/good")
+if holdout.exists():
+    hy_true, hy_pred, _ = evaluate_dir("./dataset/good_holdout", expected="good")
+    false_alarm = sum(1 for p in hy_pred if p != "good") / max(1, len(hy_pred))
+    print(f"  false-alarm rate      : {false_alarm:.3f}  "
+          f"({sum(1 for p in hy_pred if p != 'good')}/{len(hy_pred)} unseen good "
+          f"images flagged as defective)\n")
 
-accuracy = correct_count / len(results_summary) * 100
-print(f"\n  Accuracy: {correct_count}/{len(results_summary)} = {accuracy:.0f}%")
-print(f"\n  Results saved → {out_path}")
-print("\n➡️  Next: run  python step4_onnx_export.py")
+# ── Visual grid ────────────────────────────────────────────────────────────
+n = len(paths)
+cols = 4
+rows = (n + cols - 1) // cols
+fig, axes = plt.subplots(rows, cols, figsize=(4 * cols, 4 * rows))
+axes = np.array(axes).reshape(-1)
+for ax, path, t, p in zip(axes, paths, y_true, y_pred):
+    ax.imshow(Image.open(path).convert("RGB"))
+    ax.set_xticks([]); ax.set_yticks([])
+    ok = t == p
+    for s in ax.spines.values():
+        s.set_edgecolor("#22CC66" if ok else "#EF4444"); s.set_linewidth(3)
+    ax.set_title(f"true: {t}\npred: {p}", color="#22CC66" if ok else "#EF4444",
+                 fontsize=9, fontweight="bold")
+for ax in axes[n:]:
+    ax.set_visible(False)
+fig.suptitle("AnomalyLens+ — Held-out test predictions", fontsize=13,
+             fontweight="bold")
+plt.tight_layout()
+plt.savefig("./demo_results/test_results.png", dpi=150, bbox_inches="tight")
+plt.close()
+
+# ── Persist scorecard ──────────────────────────────────────────────────────
+scorecard = {
+    "model_path": model_path,
+    "backbone": cfg.get("backbone"),
+    "tta": USE_TTA,
+    "n_test_images": n,
+    "accuracy": round(acc, 4),
+    "macro_f1": round(macro_f1, 4),
+    "defect_recall_any": round(defect_recall, 4),
+    "false_alarm_rate": round(false_alarm, 4) if false_alarm is not None else None,
+    "per_class": {c: {k: round(report[c][k], 4)
+                      for k in ("precision", "recall", "f1-score", "support")}
+                  for c in CLASSES},
+    "confusion_matrix": {"labels": CLASSES, "matrix": cm.tolist()},
+}
+Path("./demo_results/test_metrics.json").write_text(json.dumps(scorecard, indent=2))
+
+print("  saved → demo_results/test_metrics.json")
+print("  saved → demo_results/confusion_matrix.png")
+print("  saved → demo_results/test_results.png")
+print("\n➡️  Next: python step4_onnx_export.py")

@@ -1,1 +1,13 @@
-{"model_path": "/Users/ambrish/Final yr project/runs/classify/runs/anomalylens_metalnut/weights/best.pt", "onnx_path": "/Users/ambrish/Final yr project/runs/classify/runs/anomalylens_metalnut/weights/best.onnx"}
+{
+  "model_path": "/Users/ambrish/Final yr project/runs/classify/runs/anomalylens_metalnut_5cls/weights/best.pt",
+  "onnx_path": "/Users/ambrish/Final yr project/runs/classify/runs/anomalylens_metalnut_5cls/weights/best.onnx",
+  "classes": [
+    "good",
+    "bent",
+    "color",
+    "flip",
+    "scratch"
+  ],
+  "imgsz": 256,
+  "backbone": "yolov8s-cls.pt"
+}

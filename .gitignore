@@ -16,7 +16,10 @@ demo_results/
 
 # Dataset images & cache (raw data, not source code)
 dataset/
+dataset_balanced/
+dataset_pooled/
 metal_nut/
+_tmp/
 
 # Python
 __pycache__/
@@ -37,3 +40,6 @@ env/
 # IDE
 .vscode/
 .idea/
+
+# RAG vector store (rebuild with step5_build_knowledge_base.py)
+chroma_db/

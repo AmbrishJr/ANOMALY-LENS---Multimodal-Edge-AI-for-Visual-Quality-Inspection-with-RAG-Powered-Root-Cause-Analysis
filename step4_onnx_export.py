@@ -1,83 +1,55 @@
 """
-STEP 4 — Export to ONNX (Edge AI Deployment)
-Converts your trained model to ONNX format.
-This is the Edge AI part of your project!
+STEP 4 — Export the trained classifier to ONNX (edge deployment)
+Run after step2_train.py.
+
+ONNX Runtime runs the model on any CPU with no PyTorch and no GPU, which is the
+"edge AI" story of the project.  This script also benchmarks CPU latency so you
+have a concrete FPS number for the report.
 """
 
 import json
 import os
 import time
 from pathlib import Path
+
+import numpy as np
+import onnxruntime as ort
 from ultralytics import YOLO
 
-print("=" * 55)
+cfg = json.loads(Path("model_path.json").read_text())
+model_path = cfg["model_path"]
+imgsz = int(cfg.get("imgsz", 224))
+
+print("=" * 60)
 print("  AnomalyLens+ — ONNX Edge Export")
-print("=" * 55)
-
-# Load model
-try:
-    with open("model_path.json") as f:
-        model_path = json.load(f)["model_path"]
-except:
-    runs = list(Path("./runs").glob("**/best.pt"))
-    model_path = str(runs[-1]) if runs else None
-
-if not model_path:
-    print("❌ No trained model found! Run step2_train.py first.")
-    exit()
+print("=" * 60)
+print(f"  source : {model_path}")
+print(f"  imgsz  : {imgsz}\n")
 
 model = YOLO(model_path)
+onnx_path = model.export(format="onnx", imgsz=imgsz, simplify=True, opset=12)
 
-print(f"\n📦 Exporting to ONNX...")
-print("   Format: ONNX (Open Neural Network Exchange)")
-print("   This enables deployment on any edge device")
-print("   without requiring PyTorch or cloud connectivity\n")
+onnx_mb = os.path.getsize(str(onnx_path)) / 1e6
+pt_mb   = os.path.getsize(model_path) / 1e6
+print(f"\n  PyTorch : {pt_mb:.1f} MB")
+print(f"  ONNX    : {onnx_mb:.1f} MB")
+print(f"  saved   : {onnx_path}")
 
-# Export
-onnx_path = model.export(format="onnx", imgsz=224, simplify=True)
-onnx_size = os.path.getsize(str(onnx_path)) / (1024*1024)
-pt_size   = os.path.getsize(model_path) / (1024*1024)
+cfg["onnx_path"] = str(Path(onnx_path).resolve())
+Path("model_path.json").write_text(json.dumps(cfg, indent=2))
 
-print("\n" + "=" * 55)
-print("  ✅ ONNX Export Complete!")
-print("=" * 55)
-print(f"\n  PyTorch model  : {pt_size:.1f} MB")
-print(f"  ONNX model     : {onnx_size:.1f} MB")
-print(f"  Saved at       : {onnx_path}")
-
-# Save onnx path
-with open("model_path.json", "r") as f:
-    data = json.load(f)
-data["onnx_path"] = str(onnx_path)
-with open("model_path.json", "w") as f:
-    json.dump(data, f)
-
-# Benchmark inference speed
-print("\n⚡ Benchmarking inference speed...")
-import onnxruntime as ort
-import numpy as np
-
-sess = ort.InferenceSession(str(onnx_path), 
-       providers=['CPUExecutionProvider'])
-dummy = np.random.randn(1, 3, 224, 224).astype(np.float32)
-input_name = sess.get_inputs()[0].name
-
-# Warmup
-for _ in range(3):
-    sess.run(None, {input_name: dummy})
-
-# Benchmark
-times = []
-for _ in range(20):
-    start = time.perf_counter()
-    sess.run(None, {input_name: dummy})
-    times.append((time.perf_counter() - start) * 1000)
-
-avg_ms = sum(times) / len(times)
-fps    = 1000 / avg_ms
-
-print(f"\n  Avg latency : {avg_ms:.1f} ms")
-print(f"  Throughput  : {fps:.0f} FPS")
-print(f"\n  {'✅ Real-time capable!' if fps > 30 else '⚠️ May need optimization for real-time'}")
-print("\n➡️  All backend steps done!")
-print("➡️  Final step: run  streamlit run app.py")
+# ── CPU latency benchmark ──────────────────────────────────────────────────
+sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+inp = sess.get_inputs()[0].name
+dummy = np.random.randn(1, 3, imgsz, imgsz).astype(np.float32)
+for _ in range(5):
+    sess.run(None, {inp: dummy})
+t = []
+for _ in range(30):
+    s = time.perf_counter()
+    sess.run(None, {inp: dummy})
+    t.append((time.perf_counter() - s) * 1000)
+avg = sum(t) / len(t)
+print(f"\n  CPU latency : {avg:.1f} ms  ({1000/avg:.0f} FPS)")
+print(f"  {'✅ real-time capable' if 1000/avg > 30 else '⚠️ below 30 FPS'}")
+print("\n➡️  Next: streamlit run app.py")
