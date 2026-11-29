@@ -35,7 +35,7 @@ print(f"\n  PyTorch : {pt_mb:.1f} MB")
 print(f"  ONNX    : {onnx_mb:.1f} MB")
 print(f"  saved   : {onnx_path}")
 
-cfg["onnx_path"] = str(Path(onnx_path).resolve())
+cfg["onnx_path"] = os.path.relpath(onnx_path)
 Path("model_path.json").write_text(json.dumps(cfg, indent=2))
 
 # ── CPU latency benchmark ──────────────────────────────────────────────────

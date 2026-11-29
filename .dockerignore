@@ -1,0 +1,9 @@
+.git
+runs
+dataset
+metal_nut
+chroma_db
+demo_results
+__pycache__
+.env
+*.pdf

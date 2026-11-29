@@ -1,0 +1,17 @@
+# torch / torchvision are NOT listed: on DGX Spark (aarch64 + Blackwell) use the
+# NVIDIA NGC PyTorch container, which ships a CUDA-enabled build. Locally on a
+# laptop, install torch separately first.
+ultralytics>=8.3
+streamlit>=1.35
+opencv-python-headless
+pillow
+numpy
+chromadb>=0.5
+openai>=1.40          # client for Ollama's OpenAI-compatible API
+python-dotenv
+scikit-learn
+matplotlib
+seaborn
+onnx
+onnxslim
+onnxruntime

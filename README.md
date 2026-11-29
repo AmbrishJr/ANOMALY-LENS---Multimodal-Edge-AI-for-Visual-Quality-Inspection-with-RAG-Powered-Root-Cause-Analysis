@@ -9,7 +9,7 @@ A multimodal AI system designed for real-time visual quality inspection on edge 
 - **5-class YOLOv8 classifier** — distinguishes `good` from four defect types (`bent`, `color`, `flip`, `scratch`), not just "good vs defect"
 - **Rigorous, reproducible evaluation** — fixed-seed stratified train/val/test split, held-out test set, k-fold cross-validation, per-class precision/recall/F1, confusion matrix, and a separate false-alarm-rate probe on 180+ unseen good images
 - **Real Grad-CAM explainability** — class-activation maps computed from the model's own gradients (`gradcam_utils.py`), shown in the dashboard
-- **Edge AI Ready** — ONNX export + CPU latency benchmark (~16 ms / ~60 FPS on an M2)
+- **Edge AI Ready** — ONNX export + CPU latency benchmark (~16 ms / ~60 FPS on an M2; re-run `step4` to benchmark your hardware)
 - **RAG-Powered Analysis** — retrieval-augmented root-cause reporting
 - **Streamlit Dashboard** — upload an image → prediction + Grad-CAM + per-class probabilities + inspection report
 
@@ -43,7 +43,7 @@ A multimodal AI system designed for real-time visual quality inspection on edge 
 ### Install Dependencies
 
 ```bash
-pip install ultralytics streamlit opencv-python-headless pillow langchain faiss-cpu sentence-transformers
+pip install -r requirements.txt   # install a CUDA/MPS-appropriate torch first
 ```
 
 ### Dataset
@@ -89,9 +89,31 @@ python step5_build_knowledge_base.py   # writes ./chroma_db (ChromaDB, embedded)
 streamlit run app.py
 ```
 
-Optional: put a Groq API key in `.env` (`GROQ_API_KEY`, `GROQ_MODEL`) for LLM
-causal reasoning on top of retrieval. Without it the app still produces a
-retrieval-grounded report.
+### Local LLM (Ollama)
+Root-cause reasoning uses a local Ollama server through its OpenAI-compatible API
+(`LLM_BASE_URL`, `LLM_MODEL` in `.env`; see `.env.example`). If Ollama is not
+reachable the app still produces a retrieval-grounded report.
+
+```bash
+ollama pull llama3.1:8b
+```
+
+## 🖥️ Running on NVIDIA DGX Spark (aarch64 + Blackwell)
+
+```bash
+docker compose up -d --build
+docker compose exec ollama ollama pull llama3.1:8b   # first run only
+# train / evaluate inside the app container (CUDA is auto-selected):
+docker compose exec app python step1_prepare_dataset.py
+docker compose exec app python step2_train.py
+docker compose exec app python step3_test.py
+docker compose exec app python step5_build_knowledge_base.py
+```
+Open `http://<spark-host>:8501` (or SSH port-forward 8501). Place the MVTec
+`metal_nut/` folder next to `docker-compose.yml`. Weights (`runs/`) are gitignored,
+so retrain on the Spark or copy them over. Device selection is automatic
+(CUDA > MPS > CPU); override with `DEVICE=`. The Dockerfile base tag
+(`nvcr.io/nvidia/pytorch:25.09-py3`) should be bumped to a current NGC release.
 
 ---
 

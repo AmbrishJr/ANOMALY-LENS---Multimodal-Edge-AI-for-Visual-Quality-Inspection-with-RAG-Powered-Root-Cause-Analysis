@@ -89,14 +89,14 @@ def _context_block(cases: list[dict]) -> str:
 
 
 def build_report(defect_type: str, confidence: float, cases: list[dict],
-                 groq_client=None, groq_model: str = "llama-3.3-70b-versatile"):
+                 llm_client=None, llm_model: str = "llama3.1:8b"):
     """
     Returns (sections, source_label) where sections is a list of
     (icon, label, text) triples for the report card.
     """
     ctx = _context_block(cases)
 
-    if groq_client is not None:
+    if llm_client is not None:
         prompt = f"""You are an industrial quality-control engineer analysing a metal-nut defect.
 
 Vision system result: defect type "{defect_type}" detected at {confidence:.0%} confidence.
@@ -113,15 +113,15 @@ ACTION: <1-2 sentences; concrete corrective action>
 
 Under 120 words total."""
         try:
-            resp = groq_client.chat.completions.create(
-                model=groq_model,
+            resp = llm_client.chat.completions.create(
+                model=llm_model,
                 messages=[{"role": "user", "content": prompt}],
                 temperature=0.3,
                 max_tokens=600,
             )
             parsed = parse_llm_report(resp.choices[0].message.content)
             if parsed:
-                src = f"🤖 RAG + {groq_model} · grounded in {len(cases)} retrieved case(s)"
+                src = f"🤖 RAG + {llm_model} · grounded in {len(cases)} retrieved case(s)"
                 return [
                     ("📋", "Defect Summary", parsed["summary"]),
                     ("🔍", "Root Cause", parsed["cause"]),
@@ -160,3 +160,15 @@ if __name__ == "__main__":
         print(f"\n=== {dt} ===")
         for c in retrieve(dt, k=2):
             print(f"  sim {c['similarity']}  {c['severity']:6}  {c['description'][:70]}")
+
+
+def make_llm_client(base_url: str, api_key: str = "ollama", timeout: float = 60.0):
+    """OpenAI-compatible client (Ollama, vLLM, NIM...). Returns None if the
+    server is unreachable so the caller falls back to retrieval-only."""
+    try:
+        from openai import OpenAI
+        client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout)
+        client.models.list()          # cheap reachability check
+        return client
+    except Exception:
+        return None
