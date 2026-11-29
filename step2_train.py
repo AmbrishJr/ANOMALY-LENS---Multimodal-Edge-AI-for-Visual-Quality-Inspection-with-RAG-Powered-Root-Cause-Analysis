@@ -37,7 +37,7 @@ from ultralytics import YOLO
 
 MODEL      = os.getenv("MODEL", "yolov8s-cls.pt")
 EPOCHS     = int(os.getenv("EPOCHS", "120"))
-IMGSZ      = int(os.getenv("IMGSZ", "224"))
+IMGSZ      = int(os.getenv("IMGSZ", "256"))
 BATCH      = int(os.getenv("BATCH", "16"))
 OVERSAMPLE = int(os.getenv("OVERSAMPLE", "3"))   # defect-class replication factor
 SEED       = 42

@@ -23,7 +23,7 @@ from ultralytics import YOLO
 
 cfg = json.loads(Path("model_path.json").read_text())
 model_path = cfg["model_path"]
-imgsz = int(cfg.get("imgsz", 224))
+imgsz = int(cfg.get("imgsz", 256))
 
 print("=" * 60)
 print("  AnomalyLens+ — ONNX Edge Export")

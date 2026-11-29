@@ -7,12 +7,14 @@ the model's own gradients, as asked for in Phase 1, step 6 of the guide.
 
 How it works
 ------------
-1. Find the last convolutional feature map in the network — for YOLOv8-cls that
-   is the `conv` inside the `Classify` head, right before global pooling.
+1. Pick a mid-level backbone block (`model.model[6]`, a 16x16 feature map at
+   256px input). The conv inside the `Classify` head is a poor target: it sits
+   right under global pooling + a linear layer, so ReLU often zeros the map.
 2. Hook it to capture both its activations A and the gradients dY/dA that flow
    back when we backprop the score of the predicted class.
 3. Grad-CAM weight for channel k is the spatial mean of its gradient; the map is
-   ReLU(Σ_k w_k · A_k), upsampled to the image and min-max normalised.
+   ReLU(sum_k w_k * A_k), upsampled to the image and percentile-normalised
+   (with an abs() fallback if ReLU zeros everything).
 
 Public API
 ----------
@@ -70,7 +72,7 @@ def _find_target_layer(torch_model: torch.nn.Module,
 
 
 class GradCAM:
-    def __init__(self, yolo_model, imgsz: int = 224, layer_index: int | None = None):
+    def __init__(self, yolo_model, imgsz: int = 256, layer_index: int | None = None):
         self.yolo = yolo_model
         self.model: torch.nn.Module = yolo_model.model
         self.imgsz = imgsz
@@ -167,7 +169,7 @@ if __name__ == "__main__":
     from ultralytics import YOLO
 
     cfg = json.loads(Path("model_path.json").read_text())
-    cam = GradCAM(YOLO(cfg["model_path"]), imgsz=int(cfg.get("imgsz", 224)))
+    cam = GradCAM(YOLO(cfg["model_path"]), imgsz=int(cfg.get("imgsz", 256)))
     sample = next(Path("./dataset/test").rglob("*.png"))
     ov, hm, lb, cf = cam.run(Image.open(sample))
     Path("./demo_results").mkdir(exist_ok=True)

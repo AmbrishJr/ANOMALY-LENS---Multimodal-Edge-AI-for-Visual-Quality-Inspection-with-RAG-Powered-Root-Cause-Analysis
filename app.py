@@ -240,9 +240,9 @@ def load_gradcam(_model_file):
     """Grad-CAM helper, keyed on the model filename so it rebuilds if the
     weights change. Returns None if the model has no usable conv layer."""
     try:
-        imgsz = 224
+        imgsz = 256
         if os.path.exists("model_path.json"):
-            imgsz = int(json.load(open("model_path.json")).get("imgsz", 224))
+            imgsz = int(json.load(open("model_path.json")).get("imgsz", 256))
         return GradCAM(load_model()[0], imgsz=imgsz)
     except Exception:
         return None
