@@ -9,7 +9,7 @@ A multimodal AI system designed for real-time visual quality inspection on edge 
 - **5-class YOLOv8 classifier** — distinguishes `good` from four defect types (`bent`, `color`, `flip`, `scratch`), not just "good vs defect"
 - **Rigorous, reproducible evaluation** — fixed-seed stratified train/val/test split, held-out test set, k-fold cross-validation, per-class precision/recall/F1, confusion matrix, and a separate false-alarm-rate probe on 180+ unseen good images
 - **Real Grad-CAM explainability** — class-activation maps computed from the model's own gradients (`gradcam_utils.py`), shown in the dashboard
-- **Edge AI Ready** — ONNX + TensorRT export, latency benchmark across PyTorch-CUDA / ONNX-CPU / TensorRT-FP16 (~16 ms / ~60 FPS on an M2; re-run `step4` to benchmark your hardware)
+- **Edge AI Ready** — ONNX + TensorRT export, latency benchmark across ONNX-CPU / PyTorch-CUDA / TensorRT-FP16 (on a DGX Spark GB10: 5.2 ms / 0.85 ms TensorRT, ~1170 FPS; re-run `step4` to benchmark your hardware)
 - **RAG-Powered Analysis** — retrieval-augmented root-cause reporting
 - **Streamlit Dashboard** — upload an image → prediction + Grad-CAM + per-class probabilities + inspection report
 
@@ -74,7 +74,7 @@ python step2b_kfold.py        # 5-fold stratified CV, writes demo_results/kfold_
 python step3_test.py          # per-class P/R/F1, confusion matrix, false-alarm rate
 ```
 
-### Step 4 — Export to ONNX
+### Step 4 — Export to ONNX / TensorRT and benchmark
 ```bash
 python step4_onnx_export.py
 ```
