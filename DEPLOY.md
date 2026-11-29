@@ -39,6 +39,17 @@ Open `Dockerfile` and make sure the tag in `BASE=nvcr.io/nvidia/pytorch:25.09-py
 Check current tags at https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch and
 update it if needed. You may need `docker login nvcr.io` with an NGC API key.
 
+## 4b. (Optional) Check that dependencies have aarch64 wheels
+Before the long build, confirm every package in `requirements.txt` (and its dependencies)
+ships a prebuilt aarch64 wheel. It only needs internet access and can run on any machine:
+```bash
+python scripts/check_aarch64_wheels.py                 # default: CPython 3.12
+python scripts/check_aarch64_wheels.py --python 3.11   # if the base image uses another Python
+```
+It exits non-zero and lists any package with no usable wheel (these would be built from
+source on the Spark). `torch`/`torchvision` are skipped because the NGC container provides
+them. To match the container's Python, check `docker run --rm <base-image> python --version`.
+
 ## 5. Build and start
 ```bash
 docker compose up -d --build
