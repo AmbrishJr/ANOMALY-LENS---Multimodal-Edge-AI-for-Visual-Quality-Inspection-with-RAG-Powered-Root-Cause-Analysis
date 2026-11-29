@@ -9,7 +9,7 @@ A multimodal AI system designed for real-time visual quality inspection on edge 
 - **5-class YOLOv8 classifier** — distinguishes `good` from four defect types (`bent`, `color`, `flip`, `scratch`), not just "good vs defect"
 - **Rigorous, reproducible evaluation** — fixed-seed stratified train/val/test split, held-out test set, k-fold cross-validation, per-class precision/recall/F1, confusion matrix, and a separate false-alarm-rate probe on 180+ unseen good images
 - **Real Grad-CAM explainability** — class-activation maps computed from the model's own gradients (`gradcam_utils.py`), shown in the dashboard
-- **Edge AI Ready** — ONNX export + CPU latency benchmark (~16 ms / ~60 FPS on an M2; re-run `step4` to benchmark your hardware)
+- **Edge AI Ready** — ONNX + TensorRT export, latency benchmark across PyTorch-CUDA / ONNX-CPU / TensorRT-FP16 (~16 ms / ~60 FPS on an M2; re-run `step4` to benchmark your hardware)
 - **RAG-Powered Analysis** — retrieval-augmented root-cause reporting
 - **Streamlit Dashboard** — upload an image → prediction + Grad-CAM + per-class probabilities + inspection report
 
@@ -24,7 +24,7 @@ A multimodal AI system designed for real-time visual quality inspection on edge 
 ├── step2_train.py            # Train the classifier (yolov8s-cls, tuned aug)
 ├── step2b_kfold.py           # Optional: stratified k-fold cross-validation
 ├── step3_test.py             # Held-out test evaluation + scorecard
-├── step4_onnx_export.py      # Export to ONNX + CPU latency benchmark
+├── step4_onnx_export.py      # Export ONNX + TensorRT, benchmark latency
 ├── step5_build_knowledge_base.py  # Build the ChromaDB RAG knowledge base
 ├── rag_utils.py              # Retrieval + causal-reasoning report pipeline
 ├── model_path.json           # Path + metadata for the best trained model
