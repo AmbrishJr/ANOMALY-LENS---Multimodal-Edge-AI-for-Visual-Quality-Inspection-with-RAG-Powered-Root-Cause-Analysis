@@ -1,0 +1,15 @@
+# Use an Ollama server that is ALREADY running on the host (e.g. a systemd service
+# listening on 127.0.0.1:11434) instead of the bundled ollama container.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up -d --no-deps app
+#
+# --no-deps stops compose from also starting the ollama container (it would fight the
+# host service for port 11434). The app uses host networking so it can reach an Ollama
+# bound to localhost; Streamlit is then served on the host's port 8501 directly.
+# (Docker prints a harmless "published ports are discarded" warning in host mode.)
+services:
+  app:
+    network_mode: host
+    environment:
+      LLM_BASE_URL: http://localhost:11434/v1
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}

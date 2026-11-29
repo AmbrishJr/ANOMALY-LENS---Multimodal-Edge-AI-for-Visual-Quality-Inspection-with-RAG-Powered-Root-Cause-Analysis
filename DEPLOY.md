@@ -63,6 +63,21 @@ docker compose exec ollama ollama pull llama3.1:8b
 With 128 GB of memory you can use a larger model, e.g. `ollama pull llama3.3:70b`. If you
 do, set `LLM_MODEL=llama3.3:70b` in `.env` and run `docker compose up -d`.
 
+### 5b / 6b. If Ollama is already running on the host
+If `docker compose up` fails with `failed to bind host port 0.0.0.0:11434: address already in use`,
+a host Ollama service owns that port (`sudo ss -ltnp | grep 11434`). Reuse it instead of the
+container, so you don't download models twice:
+```bash
+ollama list                                   # pick an instruct model, e.g. qwen2.5:7b
+echo "LLM_MODEL=qwen2.5:7b" >> .env
+docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up -d --no-deps app
+```
+Skip step 6 (nothing to pull). Prefer a non-"thinking" model: reasoning models such as
+`qwen3` can use up the token limit on thoughts and break the report format. Use
+`docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml ...` for every later
+`docker compose` command in this guide, and open `http://<spark>:8501` as usual.
+Alternative: keep the container and move its port with `OLLAMA_PORT=11435` in `.env`.
+
 ## 7. Confirm the GPU works inside the app container
 ```bash
 docker compose exec app python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
@@ -122,6 +137,7 @@ retrieved cases and a report.
 | Build fails pulling the base image | Wrong tag or not logged in. Fix the tag (step 4) and `docker login nvcr.io`. |
 | `torch.cuda.is_available()` is False | Check `docker run --gpus all ...` works. The compose `deploy.resources` GPU reservation needs a recent Docker Compose. |
 | `pip install` replaces torch | Rebuild; `requirements.txt` deliberately omits torch. Check `pip list \| grep torch` for a CPU build pulled in by a dependency. |
+| `address already in use` on port 11434 | A host Ollama owns the port. See step 5b/6b above, or set `OLLAMA_PORT=11435` in `.env`. |
 | App shows "Retrieval-only" | `docker compose logs ollama`; check the model is pulled (`docker compose exec ollama ollama list`) and matches `LLM_MODEL`. |
 | TensorRT skipped | The `tensorrt` package may be missing or incompatible with the base image; read the printed warning. |
 | "Pretrained fallback" model | `model_path.json` path doesn't exist in the container. Check `ls runs/classify/*/weights/`. |
