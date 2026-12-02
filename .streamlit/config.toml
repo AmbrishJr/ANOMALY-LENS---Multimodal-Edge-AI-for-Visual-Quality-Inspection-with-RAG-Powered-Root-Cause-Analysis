@@ -8,3 +8,5 @@ font = "sans serif"
 
 [server]
 maxUploadSize = 20
+address = "0.0.0.0"
+headless = true

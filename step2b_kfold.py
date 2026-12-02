@@ -36,8 +36,8 @@ IMGSZ      = int(os.getenv("IMGSZ", "256"))
 OVERSAMPLE = int(os.getenv("OVERSAMPLE", "3"))   # match step2_train.py
 SEED       = 42
 WORK    = Path("./runs/kfold")
-DEVICE  = "mps" if torch.backends.mps.is_available() else \
-          (0 if torch.cuda.is_available() else "cpu")
+from device_utils import pick_device
+DEVICE  = pick_device()
 
 AUG = dict(hsv_h=0.0, hsv_s=0.15, hsv_v=0.30, degrees=45.0, translate=0.10,
            scale=0.40, fliplr=0.5, flipud=0.0, erasing=0.2, auto_augment=None,

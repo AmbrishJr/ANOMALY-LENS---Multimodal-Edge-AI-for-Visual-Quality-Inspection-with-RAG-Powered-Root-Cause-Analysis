@@ -56,7 +56,10 @@ if not src.exists():
 
 # ── Fresh output tree ────────────────────────────────────────────────────────
 if dst.exists():
-    shutil.rmtree(dst)
+    # Clear the contents but keep the folder itself: in Docker, ./dataset is a bind
+    # mount and rmtree on the mount point fails with "Device or resource busy".
+    for child in dst.iterdir():
+        shutil.rmtree(child) if child.is_dir() else child.unlink()
 for split in ["train", "val", "test"]:
     for cls in CLASSES:
         (dst / split / cls).mkdir(parents=True, exist_ok=True)

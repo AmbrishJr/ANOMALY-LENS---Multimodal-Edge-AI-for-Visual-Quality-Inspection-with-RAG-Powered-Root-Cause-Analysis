@@ -9,7 +9,7 @@ Notes on the choices here (all defensible in the viva):
 * Backbone: yolov8s-cls (small) rather than nano.  ~6M params, still trivially
   ONNX-exportable and fast on CPU, but noticeably more accurate on a tiny
   dataset than nano.  Override with  MODEL=yolov8n-cls.pt python step2_train.py
-* Device: Apple-Silicon GPU (mps) when available, else CPU.
+* Device: CUDA (e.g. DGX Spark) > Apple MPS > CPU; override with DEVICE=...
 * Augmentation is tuned for THIS domain, not left at defaults:
     - flipud = 0.0        a "flip" defect *is* an upside-down nut; never
                           vertically flip, it would corrupt the good/flip label.
@@ -37,15 +37,15 @@ from ultralytics import YOLO
 
 MODEL      = os.getenv("MODEL", "yolov8s-cls.pt")
 EPOCHS     = int(os.getenv("EPOCHS", "120"))
-IMGSZ      = int(os.getenv("IMGSZ", "224"))
+IMGSZ      = int(os.getenv("IMGSZ", "256"))
 BATCH      = int(os.getenv("BATCH", "16"))
 OVERSAMPLE = int(os.getenv("OVERSAMPLE", "3"))   # defect-class replication factor
 SEED       = 42
 RUN        = "anomalylens_metalnut_5cls"
 CLASSES    = ["good", "bent", "color", "flip", "scratch"]
 
-DEVICE = "mps" if torch.backends.mps.is_available() else \
-         (0 if torch.cuda.is_available() else "cpu")
+from device_utils import pick_device
+DEVICE = pick_device()
 
 
 def build_train_dir():
@@ -141,7 +141,7 @@ best_pt = best_pt.resolve()
 cfg = {}
 if Path("model_path.json").exists():
     cfg = json.loads(Path("model_path.json").read_text())
-cfg["model_path"] = str(best_pt)
+cfg["model_path"] = os.path.relpath(best_pt)   # relative -> portable across machines
 cfg["classes"]    = ["good", "bent", "color", "flip", "scratch"]
 cfg["imgsz"]      = IMGSZ
 cfg["backbone"]   = MODEL

@@ -35,21 +35,20 @@ re-orient"*.
 
 ## 3. Causal reasoning
 
-`rag_utils.build_report(defect_type, confidence, cases, groq_client, groq_model)`:
+`rag_utils.build_report(defect_type, confidence, cases, llm_client, llm_model)`:
 
 * Builds a **chain-of-thought prompt** that includes the retrieved cases as
   labelled evidence and asks the model to "use the retrieved cases as evidence,
   think step by step, then give a concise report" in a fixed
   `SUMMARY / ROOT CAUSE / ACTION` format.
-* Calls the Groq LLM (model from `GROQ_MODEL`, e.g. `openai/gpt-oss-120b` or
-  `llama-3.3-70b-versatile`), temperature 0.3, and parses the three sections.
+* Calls a local Ollama LLM via its OpenAI-compatible API (model from `LLM_MODEL`, e.g. `llama3.1:8b`), temperature 0.3, and parses the three sections.
 
 ## 4. Graceful degradation
 
 | Situation | Behaviour |
 |---|---|
-| KB built + Groq key present | LLM causal reasoning grounded in retrieved cases. Source chip: `🤖 RAG + <model> · grounded in N case(s)`. |
-| KB built, no Groq key / LLM error | Report is taken from the **nearest retrieved case** (its cause + action). Source chip: `📄 Retrieval-only · nearest of N case(s)`. |
+| KB built + Ollama reachable | LLM causal reasoning grounded in retrieved cases. Source chip: `🤖 RAG + <model> · grounded in N case(s)`. |
+| KB built, Ollama unreachable / LLM error | Report is taken from the **nearest retrieved case** (its cause + action). Source chip: `📄 Retrieval-only · nearest of N case(s)`. |
 | KB not built | Plain template + a hint to run `step5`. |
 | Predicted `good` | Static "pass" report, no retrieval. |
 
@@ -68,7 +67,7 @@ re-orient"*.
 | Adapted / library | Built for this project |
 |---|---|
 | `chromadb` (embedded store + bundled MiniLM embeddings) | The 19 domain knowledge records (`step5`) |
-| `groq` SDK chat-completions call | The retrieve → reason → report pipeline and its graceful-degradation ladder (`rag_utils.py`) |
+| OpenAI-compatible chat-completions call to local Ollama | The retrieve → reason → report pipeline and its graceful-degradation ladder (`rag_utils.py`) |
 | — | The chain-of-thought prompt that forces grounding in retrieved evidence |
 | — | The app UI that surfaces the retrieved cases and the report source |
 
@@ -87,5 +86,5 @@ without changing the logic.
 * Retrieval is pure semantic similarity; it can pull a near-`good` record for a
   faint `color` defect. A metadata filter on `defect_type` is available if
   strict same-type retrieval is wanted.
-* The LLM step needs network + a Groq key; the retrieval-only fallback keeps the
+* The LLM step needs a reachable Ollama server; the retrieval-only fallback keeps the
   demo working offline.

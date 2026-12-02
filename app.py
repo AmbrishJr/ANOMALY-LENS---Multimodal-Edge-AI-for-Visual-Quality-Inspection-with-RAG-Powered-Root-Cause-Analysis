@@ -11,20 +11,28 @@ import os
 import re
 import time
 from dotenv import load_dotenv
-from groq import Groq
 from pathlib import Path
 from PIL import Image
 from ultralytics import YOLO
 from datetime import datetime
 
 from gradcam_utils import GradCAM
-from rag_utils import retrieve, build_report, kb_size
+from rag_utils import retrieve, build_report, kb_size, make_llm_client
 
 # ── Environment / API key ─────────────────────────────────────────────────────
 load_dotenv()
-_raw_key = os.getenv("GROQ_API_KEY", "").strip()
-GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
-API_KEY_READY = bool(_raw_key) and "HERE" not in _raw_key.upper()
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "http://localhost:11434/v1").strip()  # Ollama
+LLM_MODEL    = os.getenv("LLM_MODEL", "llama3.1:8b").strip()
+LLM_API_KEY  = os.getenv("LLM_API_KEY", "ollama").strip()
+
+
+@st.cache_resource(ttl=60)
+def get_llm_client():
+    """Local OpenAI-compatible LLM (Ollama). None if unreachable; re-checked every 60 s."""
+    return make_llm_client(LLM_BASE_URL, LLM_API_KEY)
+
+
+API_KEY_READY = get_llm_client() is not None   # name kept: "is the LLM usable?"
 
 # ── Page config ───────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -232,9 +240,9 @@ def load_gradcam(_model_file):
     """Grad-CAM helper, keyed on the model filename so it rebuilds if the
     weights change. Returns None if the model has no usable conv layer."""
     try:
-        imgsz = 224
+        imgsz = 256
         if os.path.exists("model_path.json"):
-            imgsz = int(json.load(open("model_path.json")).get("imgsz", 224))
+            imgsz = int(json.load(open("model_path.json")).get("imgsz", 256))
         return GradCAM(load_model()[0], imgsz=imgsz)
     except Exception:
         return None
@@ -335,7 +343,7 @@ with st.sidebar:
 st.markdown("""
 <div class='hero-badge'>⬡ Multimodal Edge AI · Visual Quality Inspection</div>
 <div class='hero-title'>🔍 AnomalyLens+</div>
-<div class='hero-sub'><b>YOLOv8</b> defect detection · <b>Groq</b> causal reports · Metal Nut Quality Control</div>
+<div class='hero-sub'><b>YOLOv8</b> defect detection · <b>Local LLM</b> causal reports · Metal Nut Quality Control</div>
 """, unsafe_allow_html=True)
 
 # ── Upload ────────────────────────────────────────────────────────────────────
@@ -519,21 +527,16 @@ if active_image_path and os.path.exists(active_image_path):
                     unsafe_allow_html=True)
 
         # 2) causal reasoning grounded in those cases
-        groq_client = None
-        if API_KEY_READY:
-            try:
-                groq_client = Groq(api_key=_raw_key)
-            except Exception:
-                groq_client = None
+        llm_client = get_llm_client()
 
         with st.spinner("🧠 Causal reasoning over retrieved evidence..."):
             sections, src = build_report(class_name.lower(), confidence, cases,
-                                         groq_client=groq_client,
-                                         groq_model=GROQ_MODEL)
+                                         llm_client=llm_client,
+                                         llm_model=LLM_MODEL)
 
         if not API_KEY_READY:
-            st.info("ℹ️ No Groq API key — showing the retrieval-grounded report. "
-                    "Add `GROQ_API_KEY` to `.env` for LLM causal reasoning on top.")
+            st.info(f"ℹ️ LLM server not reachable at {LLM_BASE_URL} — showing the retrieval-grounded report. "
+                    "Start Ollama (`ollama serve`, `ollama pull " + LLM_MODEL + "`) for LLM reasoning.")
 
     st.markdown(f'### 📄 Inspection Report <span class="src-chip">{src}</span>',
                 unsafe_allow_html=True)

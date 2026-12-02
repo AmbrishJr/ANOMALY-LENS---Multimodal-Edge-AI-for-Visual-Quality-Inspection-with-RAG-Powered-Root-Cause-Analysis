@@ -162,11 +162,31 @@ seeded by the filename hash, i.e. not derived from the model at all.
   version trains classifiers on 0–1 inputs (`DEFAULT_MEAN=0`, `DEFAULT_STD=1`),
   not ImageNet-normalised, so the Grad-CAM pre-processing now matches.
 
-## 7. ONNX / edge
+## 7. ONNX / TensorRT / edge
 
-`step4_onnx_export.py` exports to ONNX (opset 12) and benchmarks ONNX Runtime
-on CPU: ~16 ms latency, ~60 FPS on an Apple M2 — comfortably real-time, no GPU
-required.
+`step4_onnx_export.py` exports to ONNX (opset 12) and, on an NVIDIA GPU, to a
+TensorRT FP16 engine, then benchmarks each backend (batch 1, 256 px, 10 warmup +
+100 timed runs). Results are written to `demo_results/latency.json`.
+
+Measured on an NVIDIA DGX Spark (GB10, aarch64):
+
+| Backend | Mean | p95 | FPS |
+|---|---:|---:|---:|
+| ONNX Runtime, CPU | 5.23 ms | 5.38 ms | 191 |
+| PyTorch, CUDA | 1.04 ms | 1.22 ms | 962 |
+| TensorRT, FP16 | 0.85 ms | 0.90 ms | 1173 |
+
+Notes:
+
+* Every backend is far above real-time; the CPU-only ONNX path alone does ~190 FPS,
+  so no GPU is required for this model.
+* TensorRT is only ~1.2x faster than PyTorch-CUDA: the model is tiny (5M params), so
+  latency is dominated by launch / host-copy overhead rather than compute.
+* The TensorRT row is timed through Ultralytics `predict()` (includes preprocessing),
+  while the PyTorch row times the bare forward pass, so the rows are not strictly
+  like-for-like; the TensorRT figure is slightly pessimistic.
+* An earlier version of this document reported ~16 ms / ~60 FPS for ONNX on an
+  Apple M2. That was a different machine and run, not a controlled comparison.
 
 ## 8. What was adapted vs. built
 

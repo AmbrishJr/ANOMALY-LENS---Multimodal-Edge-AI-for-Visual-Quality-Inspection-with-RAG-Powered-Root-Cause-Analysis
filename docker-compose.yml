@@ -1,0 +1,38 @@
+# docker compose up -d --build
+# first run:  docker compose exec ollama ollama pull llama3.1:8b
+services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    ports: ["${OLLAMA_PORT:-11434}:11434"]
+    volumes: ["ollama_models:/root/.ollama"]
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on: [ollama]
+    ports: ["8501:8501"]
+    environment:
+      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_MODEL: ${LLM_MODEL:-llama3.1:8b}
+    volumes:
+      - ./runs:/app/runs
+      - ./dataset:/app/dataset
+      - ./metal_nut:/app/metal_nut
+      - ./chroma_db:/app/chroma_db
+      - ./demo_results:/app/demo_results
+      - ./model_path.json:/app/model_path.json
+      - chroma_cache:/root/.cache/chroma   # ChromaDB's embedding model (~80 MB), so it isn't re-downloaded
+    shm_size: "8gb"
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+
+volumes:
+  ollama_models:
+  chroma_cache:
